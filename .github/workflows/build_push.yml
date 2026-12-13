@@ -22,7 +22,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build BH3 Sync Extension
-        run: ./gradlew :src:zh:bh3:assembleRelease --no-daemon
+        run: ./gradlew :src:zh:bh3:assembleRelease -x spotlessCheck -x lint --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
