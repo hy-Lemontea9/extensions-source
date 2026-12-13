@@ -10,7 +10,7 @@ keiyoushi {
     contentWarning = ContentWarning.SAFE
 
     source {
-        name = "《崩坏3》IP站"
+        name = "私人漫画库"
         lang = "zh"
         baseUrl = "https://comic.bh3.com"
     }
