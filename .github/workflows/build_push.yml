@@ -22,10 +22,10 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build BH3 Sync Extension
-        run: ./gradlew :src:zh:bh3:packageRelease -x spotlessCheck -x lint -x kspReleaseKotlin --no-daemon
+        run: ./gradlew :src:zh:bh3:assembleDebug -x spotlessCheck -x lint -x kspDebugKotlin --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: mihon-sync-apk
-          path: src/zh/bh3/build/outputs/apk/release/*.apk
+          path: src/zh/bh3/build/outputs/apk/debug/*.apk
