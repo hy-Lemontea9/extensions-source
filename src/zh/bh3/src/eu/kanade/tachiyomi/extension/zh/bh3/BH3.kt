@@ -17,7 +17,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 
-class Bh3 : HttpSource(), ConfigurableSource {
+class BH3 : HttpSource(), ConfigurableSource {
 
     override val name = "手机A本地同步"
     override val lang = "zh"
