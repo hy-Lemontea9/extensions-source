@@ -19,7 +19,7 @@ import uy.kohesive.injekt.api.get
 
 class BH3 : HttpSource(), ConfigurableSource {
 
-    override val name = "手机A本地同步"
+    override val name = "私人漫画库"
     override val lang = "zh"
     override val supportsLatest = false
 
