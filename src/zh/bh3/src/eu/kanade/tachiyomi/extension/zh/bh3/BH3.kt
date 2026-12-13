@@ -13,7 +13,6 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
 import okhttp3.Request
-import okhttp3.Response
 import org.json.JSONArray
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -84,7 +83,7 @@ class BH3 : HttpSource(), ConfigurableSource {
             }
             list.reversed()
         } else {
-            null
+            chapters
         }
         return SMangaUpdate(manga, updatedChapters)
     }
@@ -101,6 +100,8 @@ class BH3 : HttpSource(), ConfigurableSource {
     }
 
     override suspend fun getImageUrl(page: Page): String = page.imageUrl!!
+    override fun getMangaUrl(manga: SManga): String = "$baseUrl${manga.url}"
+    override fun getChapterUrl(chapter: SChapter): String = "$baseUrl${chapter.url}"
 
     // 5. 扩展设置界面：允许随时修改手机 A 的 IP 地址
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
