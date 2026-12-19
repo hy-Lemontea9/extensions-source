@@ -1,10 +1,14 @@
 class PrivateMangaLibrary extends ComicSource {
   name = "私人漫画库";
   key = "private_manga_library_bh3";
-  version = "1.0.0";
+  version = "1.1.2";
   minAppVersion = "1.16.0";
+  url = "";
 
-  // 对应原 setupPreferenceScreen 中的服务器地址配置
+  _cacheComics = null;
+  _cacheTime = 0;
+  _cacheTTL = 30 * 1000;
+
   settings = {
     server_url: {
       title: "手机 A 服务器地址",
@@ -14,53 +18,105 @@ class PrivateMangaLibrary extends ComicSource {
   };
 
   get baseUrl() {
-    let url = this.loadSetting("server_url") || "http://127.0.0.1:8000";
+    let raw = this.loadSetting("server_url");
+    let url = typeof raw === "string" && raw.trim() ? raw.trim() : "http://127.0.0.1:8000";
     return url.replace(/\/+$/, "");
   }
 
-  // 通用请求与漫画列表解析（对应原 getPopularManga）
-  async fetchAllComics() {
+  buildSafeUrl(relPath) {
+    if (!relPath || relPath === "null") return "";
+    let clean = String(relPath).trim();
+    if (/^https?:\/\//i.test(clean)) return encodeURI(clean);
+    let parts = clean.split("/").map((seg) => {
+      try {
+        return encodeURIComponent(decodeURIComponent(seg));
+      } catch (_) {
+        return encodeURIComponent(seg);
+      }
+    });
+    let joined = parts.join("/");
+    if (!joined.startsWith("/")) joined = "/" + joined;
+    return `${this.baseUrl}${joined}`;
+  }
+
+  async fetchAllComics(forceRefresh = false) {
+    let now = Date.now();
+    if (!forceRefresh && this._cacheComics && now - this._cacheTime < this._cacheTTL) {
+      return this._cacheComics;
+    }
+
     let res = await Network.get(`${this.baseUrl}/manga`);
     if (res.status !== 200) {
       throw `请求失败: HTTP ${res.status}`;
     }
+
     let array = JSON.parse(res.body);
-    return array.map((obj) => {
-      let coverPath = obj.cover ? String(obj.cover) : "";
-      let coverUrl =
-        coverPath && coverPath !== "null" ? `${this.baseUrl}${coverPath}` : "";
+    let comics = (Array.isArray(array) ? array : []).map((obj) => {
+      let sourceName = obj && obj.source ? String(obj.source).trim() : "未分类";
+      let coverUrl = this.buildSafeUrl(obj ? obj.cover : "");
       return new Comic({
-        id: String(obj.id),
-        title: String(obj.title || ""),
-        subTitle: obj.source ? String(obj.source) : "",
-        cover: coverUrl,
+        id: String((obj && obj.id) ?? ""),
+        title: String((obj && obj.title) ?? "未命名"),
+        subTitle: sourceName,
+        cover: coverUrl || `${this.baseUrl}/favicon.ico`,
+        tags: [sourceName],
+        description: "",
       });
     });
+
+    this._cacheComics = comics;
+    this._cacheTime = now;
+    return comics;
   }
 
-  // 1. 探索页：展示全部书单（对应原 getPopularManga）
   explore = [
     {
-      title: "全部书单",
+      title: "私人书库",
       type: "singlePageWithMultiPart",
       load: async () => {
-        let comics = await this.fetchAllComics();
-        return {
-          书单: comics,
-        };
+        let comics = await this.fetchAllComics(true);
+        let groups = {};
+        for (let c of comics) {
+          let groupName = c.subTitle || "未分类";
+          if (!groups[groupName]) groups[groupName] = [];
+          groups[groupName].push(c);
+        }
+        return Object.keys(groups).length > 0 ? groups : { 全部书单: [] };
       },
     },
   ];
 
-  // 2. 搜索功能：拉取书单并在本地按标题过滤（对应原 getSearchManga）
   search = {
-    optionList: [],
+    optionList: [
+      {
+        label: "排序",
+        type: "select",
+        options: [
+          "default-默认顺序",
+          "reverse-倒序排列",
+          "title_asc-标题名称 (A-Z)",
+        ],
+        default: "default",
+      },
+    ],
     load: async (keyword, options, page) => {
-      let all = await this.fetchAllComics();
-      let q = (keyword || "").trim().toLowerCase();
+      let all = await this.fetchAllComics(false);
+      let q = String(keyword || "").trim().toLowerCase();
       let filtered = q
-        ? all.filter((c) => c.title.toLowerCase().includes(q))
+        ? all.filter(
+            (c) =>
+              c.title.toLowerCase().includes(q) ||
+              (c.subTitle && c.subTitle.toLowerCase().includes(q))
+          )
         : all;
+
+      let sortMode = Array.isArray(options) && options[0] ? options[0] : "default";
+      if (sortMode === "reverse") {
+        filtered = [...filtered].reverse();
+      } else if (sortMode === "title_asc") {
+        filtered = [...filtered].sort((a, b) => a.title.localeCompare(b.title, "zh-CN"));
+      }
+
       return {
         comics: filtered,
         maxPage: 1,
@@ -68,23 +124,33 @@ class PrivateMangaLibrary extends ComicSource {
     },
   };
 
-  // 3. 详情与章节列表 + 4. 章节图片列表（对应原 getMangaUpdate 与 getPageList）
   comic = {
     loadInfo: async (id) => {
-      // 原接口没有单独的单本详情接口，从 /manga 匹配基本信息，从 /chapters/{id} 获取章节
-      let all = await this.fetchAllComics();
-      let target = all.find((c) => c.id === id) || new Comic({ id, title: id });
+      let safeId = String(id ?? "");
+      let all = await this.fetchAllComics(false);
+      let target =
+        all.find((c) => c.id === safeId) ||
+        new Comic({
+          id: safeId,
+          title: safeId || "未命名",
+          subTitle: "",
+          cover: "",
+          tags: [],
+          description: "",
+        });
 
-      let res = await Network.get(`${this.baseUrl}/chapters/${id}`);
+      let res = await Network.get(`${this.baseUrl}/chapters/${encodeURIComponent(safeId)}`);
       if (res.status !== 200) {
         throw `获取章节失败: HTTP ${res.status}`;
       }
       let array = JSON.parse(res.body);
 
-      // VeneraNext 章节使用 { 章节ID: "章节名称" } 的键值对象，按原代码逻辑保持正序（详情页内可随时切换正/倒序）
       let chapters = {};
-      for (let obj of array) {
-        chapters[String(obj.id)] = String(obj.name || "");
+      for (let obj of Array.isArray(array) ? array : []) {
+        let epKey = String((obj && obj.id) ?? "");
+        if (epKey) {
+          chapters[epKey] = String((obj && obj.name) ?? epKey);
+        }
       }
 
       let tags = {};
@@ -93,20 +159,25 @@ class PrivateMangaLibrary extends ComicSource {
       }
 
       return new ComicDetails({
-        title: target.title,
-        cover: target.cover,
+        title: String(target.title || "未命名"),
+        subTitle: String(target.subTitle || ""),
+        cover: String(target.cover || ""),
+        description: "",
         tags: tags,
         chapters: chapters,
       });
     },
 
     loadEp: async (comicId, epId) => {
-      let res = await Network.get(`${this.baseUrl}/pages/${epId}`);
+      let safeEpId = String(epId ?? "");
+      let res = await Network.get(`${this.baseUrl}/pages/${encodeURIComponent(safeEpId)}`);
       if (res.status !== 200) {
         throw `获取页面失败: HTTP ${res.status}`;
       }
       let array = JSON.parse(res.body);
-      let images = array.map((imgPath) => `${this.baseUrl}${imgPath}`);
+      let images = (Array.isArray(array) ? array : [])
+        .filter((p) => p !== null && p !== undefined && String(p).trim() !== "")
+        .map((imgPath) => this.buildSafeUrl(imgPath));
       return {
         images: images,
       };
