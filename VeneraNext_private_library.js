@@ -1,7 +1,7 @@
 class PrivateMangaLibrary extends ComicSource {
   name = "私人漫画库";
   key = "private_manga_library_bh3";
-  version = "1.1.2";
+  version = "1.1.5";
   minAppVersion = "1.16.0";
   url = "";
 
@@ -20,23 +20,21 @@ class PrivateMangaLibrary extends ComicSource {
   get baseUrl() {
     let raw = this.loadSetting("server_url");
     let url = typeof raw === "string" && raw.trim() ? raw.trim() : "http://127.0.0.1:8000";
+    if (!/^https?:\/\//i.test(url)) {
+      url = "http://" + url;
+    }
     return url.replace(/\/+$/, "");
   }
 
-  buildSafeUrl(relPath) {
-    if (!relPath || relPath === "null") return "";
-    let clean = String(relPath).trim();
-    if (/^https?:\/\//i.test(clean)) return encodeURI(clean);
-    let parts = clean.split("/").map((seg) => {
-      try {
-        return encodeURIComponent(decodeURIComponent(seg));
-      } catch (_) {
-        return encodeURIComponent(seg);
-      }
-    });
-    let joined = parts.join("/");
-    if (!joined.startsWith("/")) joined = "/" + joined;
-    return `${this.baseUrl}${joined}`;
+  fixUrl(rawUrl) {
+    if (!rawUrl || rawUrl === "null") return "";
+    let clean = String(rawUrl)
+      .trim()
+      .replace(/%3F/gi, "?")
+      .replace(/%3D/gi, "=")
+      .replace(/%26/gi, "&");
+    if (/^https?:\/\//i.test(clean)) return clean;
+    return `${this.baseUrl}${clean.startsWith("/") ? clean : "/" + clean}`;
   }
 
   async fetchAllComics(forceRefresh = false) {
@@ -53,7 +51,7 @@ class PrivateMangaLibrary extends ComicSource {
     let array = JSON.parse(res.body);
     let comics = (Array.isArray(array) ? array : []).map((obj) => {
       let sourceName = obj && obj.source ? String(obj.source).trim() : "未分类";
-      let coverUrl = this.buildSafeUrl(obj ? obj.cover : "");
+      let coverUrl = this.fixUrl(obj ? obj.cover : "");
       return new Comic({
         id: String((obj && obj.id) ?? ""),
         title: String((obj && obj.title) ?? "未命名"),
@@ -177,9 +175,23 @@ class PrivateMangaLibrary extends ComicSource {
       let array = JSON.parse(res.body);
       let images = (Array.isArray(array) ? array : [])
         .filter((p) => p !== null && p !== undefined && String(p).trim() !== "")
-        .map((imgPath) => this.buildSafeUrl(imgPath));
+        .map((imgPath) => this.fixUrl(imgPath));
       return {
         images: images,
+      };
+    },
+
+    // 关键拦截：封面下载前强制还原 %3F -> ? 和 %3D -> =
+    onThumbnailLoad: (url) => {
+      return {
+        url: this.fixUrl(url),
+      };
+    },
+
+    // 关键拦截：正文图片下载前强制还原 %3F -> ? 和 %3D -> =
+    onImageLoad: async (url, comicId, epId) => {
+      return {
+        url: this.fixUrl(url),
       };
     },
   };
